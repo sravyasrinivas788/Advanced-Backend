@@ -67,7 +67,7 @@ jobs:
       - name: Seed a limited-stock product
         id: seed_product
         run: |
-          RESPONSE=$(curl -s -X POST http://localhost:3000/products \
+          RESPONSE=$(curl -s -X POST http://localhost:3000/products/create-product \
             -H "Content-Type: application/json" \
             -d '{"sku":"CI-TEST-001","name":"CI Test Item","priceCents":500,"initialStock":1}')
           echo "Response: $RESPONSE"
