@@ -30,15 +30,13 @@ async function main() {
 
   console.log(`Succeeded: ${succeeded.length}`);
   console.log(`Failed: ${failed.length}`);
-
   if (succeeded.length !== 1) {
     console.log('\n⚠️  Expected exactly 1 success — overselling or under-selling occurred!');
     console.log('Succeeded order IDs:', succeeded.map((r) => r.body.id));
+    process.exitCode = 1;   // ← add this line
   } else {
     console.log('\n✅ Exactly one order succeeded, as expected.');
   }
-
-  console.log('\nSample failure reason:', failed[0]?.body);
 }
 
 main();

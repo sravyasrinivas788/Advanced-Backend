@@ -1,0 +1,82 @@
+name: Phase 1 CI
+
+on:
+  push:
+    branches: [main, phase-1]
+  
+jobs:
+  test:
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: ecom
+          POSTGRES_PASSWORD: ecom_dev_password
+          POSTGRES_DB: ecom_dev
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U ecom -d ecom_dev"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      DATABASE_URL: postgresql://ecom:ecom_dev_password@localhost:5432/ecom_dev
+      PORT: 3000
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run migrations
+        run: npm run migrate up
+
+      - name: Start server
+        run: nohup npm start > server.log 2>&1 &
+
+      - name: Wait for server to be ready
+        run: |
+          for i in $(seq 1 15); do
+            if curl -sf http://localhost:3000/health > /dev/null; then
+              echo "Server is up"
+              break
+            fi
+            echo "Waiting for server... ($i)"
+            sleep 1
+          done
+
+      - name: Seed a test user
+        env:
+          PGPASSWORD: ecom_dev_password
+        run: |
+          psql -h localhost -U ecom -d ecom_dev -c \
+            "INSERT INTO users (email, password_hash, role) VALUES ('ci@example.com', 'ci-hash', 'customer');"
+
+      - name: Seed a limited-stock product
+        id: seed_product
+        run: |
+          RESPONSE=$(curl -s -X POST http://localhost:3000/products \
+            -H "Content-Type: application/json" \
+            -d '{"sku":"CI-TEST-001","name":"CI Test Item","priceCents":500,"initialStock":1}')
+          echo "Response: $RESPONSE"
+          PRODUCT_ID=$(node -e "console.log(JSON.parse(process.argv[1]).id)" "$RESPONSE")
+          echo "product_id=$PRODUCT_ID" >> "$GITHUB_OUTPUT"
+
+      - name: Run concurrency test (50 simultaneous orders on stock = 1)
+        run: node test/concurrency-test.js ${{ steps.seed_product.outputs.product_id }}
+
+      - name: Print server logs on failure
+        if: failure()
+        run: cat server.log
